@@ -1,4 +1,4 @@
-import { campaignsOf, loadConfig } from '../src/config.js';
+import { campaignsOf, loadConfig, skippedDispositionsOf } from '../src/config.js';
 import { maskPhone, toCall } from '../src/dialer.js';
 import { hinglishText } from '../src/likho.js';
 import { judge } from '../src/policy.js';
@@ -48,8 +48,19 @@ describe('the policy and the call details', () => {
     });
   });
 
+  it('leaves out the skipped dispositions, in any case, whatever the talk time', () => {
+    const skip = { campaigns: [], minTalkSeconds: 20, skipDispositions: ['Wrong Number', 'SALE'] };
+    expect(judge(call, skip)).toMatchObject({ take: false, reason: /disposition sale/ });
+    expect(judge(call, { ...skip, skipDispositions: ['voicemail'] })).toEqual({ take: true });
+    expect(judge({ ...call, disposition: '' }, skip)).toEqual({ take: true });
+  });
+
   it('reads the settings, with the company’s values left to the .local files', () => {
-    const config = loadConfig({ LIKHO_ENV: 'test', CAMPAIGNS: ' a, b ,,c ' }, 'D:/nowhere');
+    const config = loadConfig(
+      { LIKHO_ENV: 'test', CAMPAIGNS: ' a, b ,,c ', SKIP_DISPOSITIONS: 'Wrong Number, Voicemail' },
+      'D:/nowhere',
+    );
+    expect(skippedDispositionsOf(config)).toEqual(['Wrong Number', 'Voicemail']);
     expect(config.SOURCE).toBe('ameyo');
     expect(config.SCHEDULE_ENABLED).toBe(false);
     expect(campaignsOf(config)).toEqual(['a', 'b', 'c']);

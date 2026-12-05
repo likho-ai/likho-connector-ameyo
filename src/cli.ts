@@ -9,7 +9,7 @@
  *   check                      can the dialer, Likho and the databases be reached?
  */
 import { assemble, App } from './app.js';
-import { campaignsOf, loadConfig } from './config.js';
+import { campaignsOf, loadConfig, skippedDispositionsOf } from './config.js';
 import { describe, createLogger } from './log.js';
 import { judge } from './policy.js';
 
@@ -73,7 +73,11 @@ async function main(): Promise<number> {
         const limit = Number(option(args, '--limit') ?? 1000);
         if (!from || !to) usage();
         if (!parts.dialer) throw new Error('backfill needs DIALER_DATABASE_URL (where the calls are listed)');
-        const policy = { campaigns: campaignsOf(config), minTalkSeconds: config.MIN_TALK_SECONDS };
+        const policy = {
+          campaigns: campaignsOf(config),
+          minTalkSeconds: config.MIN_TALK_SECONDS,
+          skipDispositions: skippedDispositionsOf(config),
+        };
         let cursor = from;
         let seen = 0;
         let taken = 0;

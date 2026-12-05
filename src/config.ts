@@ -91,6 +91,8 @@ export const ConfigSchema = z.object({
   /** The policy: campaigns to take (comma-separated; empty = all) and the shortest talk time. */
   CAMPAIGNS: z.string().default(''),
   MIN_TALK_SECONDS: seconds.default(20),
+  /** Dispositions never taken (comma-separated, any case): calls that are not a conversation. */
+  SKIP_DISPOSITIONS: z.string().default(''),
   /** Keep only the last digits of a phone number in the attributes. 0 = no phone at all. */
   PHONE_DIGITS: z.coerce.number().int().min(0).max(10).default(4),
 
@@ -133,7 +135,17 @@ export function dialerZone(config: Pick<Config, 'DIALER_TIMEZONE'>): string {
 
 /** The campaigns the policy takes, or an empty list for all. */
 export function campaignsOf(config: Pick<Config, 'CAMPAIGNS'>): string[] {
-  return config.CAMPAIGNS.split(',')
+  return listOf(config.CAMPAIGNS);
+}
+
+/** The dispositions the policy never takes. */
+export function skippedDispositionsOf(config: Pick<Config, 'SKIP_DISPOSITIONS'>): string[] {
+  return listOf(config.SKIP_DISPOSITIONS);
+}
+
+function listOf(value: string): string[] {
+  return value
+    .split(',')
     .map((c) => c.trim())
     .filter(Boolean);
 }

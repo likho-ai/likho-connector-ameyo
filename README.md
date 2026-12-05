@@ -68,6 +68,7 @@ Settings: `.env.development`, `.env.staging`, `.env.production` (read as the oth
 | `SETTINGS_FROM_LIKHO` | true | Take the schedule, policy, budget and write-back from the workspace's settings in Likho; false = the `.env` values only |
 | `SCHEDULE_ENABLED`, `POLL_INTERVAL_SECONDS`, `BATCH_LIMIT`, `DAILY_LIMIT`, `SCHEDULE_START` | off, 300, 50, 200, '' | The schedule and its budget (from Likho's settings when `SETTINGS_FROM_LIKHO`); `SCHEDULE_START` is the `call_time` text it begins at |
 | `CAMPAIGNS`, `MIN_TALK_SECONDS`, `PHONE_DIGITS` | all, 20, 4 | The policy; how many digits of a phone number are kept |
+| `SKIP_DISPOSITIONS` | none | Dispositions never taken, comma-separated, any case (`Wrong Number, Voicemail, Call Drop`): calls that were not a conversation. Applies on top of the workspace's policy |
 | `WRITEBACK_ENABLED`, `CRM_DATABASE_URL`, `WRITEBACK_QUERY_FILE` | off, –, the example | The transcript back into the CRM |
 
 ## How a call travels

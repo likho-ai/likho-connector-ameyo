@@ -8,7 +8,7 @@ import { createServer, type Server } from 'node:http';
 import type { Http2Server } from 'node:http2';
 import { AmeyoClient } from './ameyo.js';
 import { Bus, event } from './bus.js';
-import { dialerZone, type Config } from './config.js';
+import { dialerZone, skippedDispositionsOf, type Config } from './config.js';
 import { openDialerDb, type DialerDb } from './dialer.js';
 import { Importer } from './importer.js';
 import { hinglishText, LikhoApi } from './likho.js';
@@ -304,7 +304,11 @@ export class App {
         batchLimit: s.batchLimit,
         dailyLimit: s.dailyLimit,
         start: config.SCHEDULE_START,
-        policy: { campaigns: s.campaigns, minTalkSeconds: s.minTalkSeconds },
+        policy: {
+          campaigns: s.campaigns,
+          minTalkSeconds: s.minTalkSeconds,
+          skipDispositions: skippedDispositionsOf(config),
+        },
       },
       log,
     );

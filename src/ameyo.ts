@@ -62,7 +62,7 @@ export class AmeyoClient {
     if (!ID_PATTERN.test(crtObjectId))
       return { kind: 'rejected', reason: 'The call id is not in the dialer’s form.' };
     if (!this.options.baseUrl)
-      return { kind: 'rejected', reason: 'The dialer’s address is not set (AMEYO_VOICELOG_URL).' };
+      return { kind: 'unavailable', reason: 'The dialer’s address is not set (AMEYO_VOICELOG_URL).' };
     const headers: Record<string, string> = { accept: 'audio/mpeg, audio/*;q=0.9, */*;q=0.1' };
     if (this.options.hashKey) headers['hash-key'] = this.options.hashKey;
     if (this.options.policyName) headers['policy-name'] = this.options.policyName;

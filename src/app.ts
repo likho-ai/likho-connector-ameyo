@@ -286,6 +286,9 @@ export class App {
     this.stopSchedule = null;
     const s = this.settings;
     const last = this.schedule?.last ?? null;
+    // A pass of the old schedule may still be running: the new one starts after it, not beside it
+    // from the same cursor.
+    const previous = this.schedule?.idle() ?? Promise.resolve();
     if (!s.scheduleEnabled) {
       this.schedule = null;
       return;
@@ -313,19 +316,21 @@ export class App {
       log,
     );
     this.schedule.last = last;
-    this.stopSchedule = this.schedule.start(s.pollIntervalSeconds * 1000);
+    this.stopSchedule = this.schedule.start(s.pollIntervalSeconds * 1000, previous);
   }
 
-  /** Wraps a handler so that an event id is acted on once. */
+  /**
+   * Wraps a handler so that an event id is acted on once. The event is marked handled only after
+   * the work succeeded, so one that was cut short (an error, or the process stopping halfway) is
+   * done again when it is delivered again. Every handler is safe to repeat: the importer finds a
+   * call already fetched (in its state, or by the audio in likho-media), forgetting a recording
+   * and writing a transcript back set the same values again.
+   */
   private once(apply: (data: Record<string, any>) => Promise<void>) {
     return async (ev: { id: string; data: Record<string, unknown> }): Promise<void> => {
-      if (!(await this.parts.state.firstTime(ev.id))) return;
-      try {
-        await apply(ev.data);
-      } catch (error) {
-        await this.parts.state.unhandle(ev.id);
-        throw error;
-      }
+      if (await this.parts.state.wasHandled(ev.id)) return;
+      await apply(ev.data);
+      await this.parts.state.markHandled(ev.id);
     };
   }
 
@@ -385,6 +390,7 @@ export class App {
   async stop(): Promise<void> {
     if (this.settingsRetry) clearInterval(this.settingsRetry);
     this.stopSchedule?.();
+    await this.schedule?.idle(); // a pass running ends before its databases are closed
     await new Promise<void>((resolve) => (this.server ? this.server.close(() => resolve()) : resolve()));
     await new Promise<void>((resolve) => (this.rpc ? this.rpc.close(() => resolve()) : resolve()));
     await this.bus.close();

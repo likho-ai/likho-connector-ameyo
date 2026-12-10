@@ -204,17 +204,15 @@ export class State {
     );
   }
 
-  /** True the first time an event id is seen; false when it was acted on before. */
-  async firstTime(eventId: string): Promise<boolean> {
-    const result = await this.pool.query(
-      'INSERT INTO handled_events (id) VALUES ($1) ON CONFLICT DO NOTHING',
-      [eventId],
-    );
+  /** Whether an event id was acted on before (and to the end). */
+  async wasHandled(eventId: string): Promise<boolean> {
+    const result = await this.pool.query('SELECT 1 FROM handled_events WHERE id = $1', [eventId]);
     return (result.rowCount ?? 0) > 0;
   }
 
-  async unhandle(eventId: string): Promise<void> {
-    await this.pool.query('DELETE FROM handled_events WHERE id = $1', [eventId]);
+  /** Records that an event was acted on to the end. */
+  async markHandled(eventId: string): Promise<void> {
+    await this.pool.query('INSERT INTO handled_events (id) VALUES ($1) ON CONFLICT DO NOTHING', [eventId]);
   }
 
   /** A short account of the state, for `status`. */

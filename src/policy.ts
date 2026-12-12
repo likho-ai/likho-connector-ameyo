@@ -9,11 +9,16 @@ export interface Policy {
   campaigns: string[];
   /** Calls shorter than this are not worth a transcription. */
   minTalkSeconds: number;
+  /** Dispositions never taken, whatever their talk time (a wrong number, a voicemail, …). */
+  skipDispositions?: string[];
 }
 
 export type Verdict = { take: true } | { take: false; reason: string };
 
 export function judge(call: CallRecord, policy: Policy): Verdict {
+  const disposition = call.disposition.trim().toLowerCase();
+  if (disposition && policy.skipDispositions?.some((d) => d.toLowerCase() === disposition))
+    return { take: false, reason: `disposition ${call.disposition} is skipped` };
   if (
     policy.campaigns.length > 0 &&
     !policy.campaigns.some((c) => c.toLowerCase() === call.campaign.toLowerCase())

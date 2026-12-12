@@ -9,7 +9,8 @@
  *   check                      can the dialer, Likho and the databases be reached?
  */
 import { assemble, App } from './app.js';
-import { campaignsOf, loadConfig } from './config.js';
+import { campaignsOf, loadConfig, skippedDispositionsOf } from './config.js';
+import type { Cursor } from './dialer.js';
 import { describe, createLogger } from './log.js';
 import { judge } from './policy.js';
 
@@ -73,8 +74,12 @@ async function main(): Promise<number> {
         const limit = Number(option(args, '--limit') ?? 1000);
         if (!from || !to) usage();
         if (!parts.dialer) throw new Error('backfill needs DIALER_DATABASE_URL (where the calls are listed)');
-        const policy = { campaigns: campaignsOf(config), minTalkSeconds: config.MIN_TALK_SECONDS };
-        let cursor = from;
+        const policy = {
+          campaigns: campaignsOf(config),
+          minTalkSeconds: config.MIN_TALK_SECONDS,
+          skipDispositions: skippedDispositionsOf(config),
+        };
+        let cursor: Cursor = { time: from, id: '' };
         let seen = 0;
         let taken = 0;
         let skipped = 0;
@@ -83,11 +88,15 @@ async function main(): Promise<number> {
           const calls = await parts.dialer.callsSince(cursor, Math.min(config.BATCH_LIMIT, limit - seen));
           if (calls.length === 0) break;
           for (const call of calls) {
-            if (call.callTime && call.callTime > to) {
+            // To the end of --to as written: 10:00:00 takes in 10:00:00.5 as well.
+            if (call.callTime && call.callTime.slice(0, to.length) > to) {
               seen = limit;
               break;
             }
             seen += 1;
+            // The calls come in the cursor's order (call_time, call_id): this one is the new cursor,
+            // whether it is taken or left out.
+            if (call.callTime) cursor = { time: call.callTime, id: call.callId };
             const verdict = judge(call, policy);
             if (!verdict.take) {
               skipped += 1;
@@ -101,7 +110,6 @@ async function main(): Promise<number> {
             });
             if (outcome.ok) taken += 1;
             else failed += 1;
-            if (call.callTime > cursor) cursor = call.callTime;
           }
           if (calls.length < config.BATCH_LIMIT) break;
         }
@@ -143,7 +151,7 @@ async function main(): Promise<number> {
               // One call by id is cheap on any table; the calls query is tried from the schedule's
               // start when there is one (from the beginning of time it can take minutes on a big table).
               await dialer.call('check-0000');
-              if (config.SCHEDULE_START) await dialer.callsSince(config.SCHEDULE_START, 1);
+              if (config.SCHEDULE_START) await dialer.callsSince({ time: config.SCHEDULE_START, id: '' }, 1);
               return config.SCHEDULE_START
                 ? `ok (both queries answer; the schedule would start at ${config.SCHEDULE_START})`
                 : 'ok (the call query answers; set SCHEDULE_START to try the calls query too)';

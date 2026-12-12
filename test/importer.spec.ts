@@ -1,5 +1,5 @@
 import { AmeyoClient } from '../src/ameyo.js';
-import type { CallRecord, DialerDb } from '../src/dialer.js';
+import { formatCursor, parseCursor, type CallRecord, type DialerDb } from '../src/dialer.js';
 import { Importer } from '../src/importer.js';
 import { LikhoApi } from '../src/likho.js';
 import { silent } from '../src/log.js';
@@ -28,9 +28,14 @@ const call = (id: string, extra: Partial<CallRecord> = {}): CallRecord => ({
 function dialerWith(calls: CallRecord[]): DialerDb {
   return {
     async callsSince(cursor, limit) {
+      // As calls.sql: after (call_time, call_id), in that order.
+      const key = (c: { callTime: string; callId: string } | { time: string; id: string }) =>
+        'time' in c ? [c.time, c.id] : [c.callTime, c.callId];
+      const compare = (a: string[], b: string[]) =>
+        a[0]! !== b[0]! ? (a[0]! < b[0]! ? -1 : 1) : a[1]! === b[1]! ? 0 : a[1]! < b[1]! ? -1 : 1;
       return calls
-        .filter((c) => c.callTime > cursor)
-        .sort((a, b) => a.callTime.localeCompare(b.callTime))
+        .filter((c) => compare(key(c), key(cursor)) > 0)
+        .sort((a, b) => compare(key(a), key(b)))
         .slice(0, limit);
     },
     async call(id) {
@@ -252,9 +257,94 @@ describe.skipIf(!stackUp)('fetching a call into Likho', () => {
     );
     const first = await schedule.runOnce();
     expect(first).toMatchObject({ seen: 5, taken: 2, skipped: 2, failed: 0, budgetLeft: 0 });
-    expect(await state.cursor('schedule')).toBe('2026-10-04 09:03:00');
+    expect(parseCursor((await state.cursor('schedule'))!)).toEqual({ time: '2026-10-04 09:03:00', id: '1' });
     expect(await state.call('d000-0a1b2c3d-vce-0105')).toBeNull(); // over the budget: left for tomorrow
     const second = await schedule.runOnce();
     expect(second).toMatchObject({ seen: 0, taken: 0 }); // the budget is used up
+  });
+
+  it('the schedule does not lose calls of the same second when a batch ends among them', async () => {
+    const calls = ['a', 'b', 'c'].map((leg, i) =>
+      call(`d000-0a1b2c3d-vce-02${i}`, { callTime: '2026-10-05 09:00:00.000000', callId: leg }),
+    );
+    for (const c of calls)
+      dialer.answers.set(c.crtObjectId, { body: Uint8Array.from([...MP3, 2, c.callId.charCodeAt(0)]) });
+    // A cursor of an earlier version: the bare call_time, before these calls.
+    await state.setCursor('schedule', '2026-10-05 08:59:59');
+    const schedule = new Schedule(
+      dialerWith(calls),
+      importer,
+      state,
+      {
+        workspaceId: WORKSPACE,
+        batchLimit: 2,
+        dailyLimit: (await state.importedToday()) + 10,
+        start: '',
+        policy: { campaigns: [], minTalkSeconds: 0 },
+      },
+      silent,
+    );
+    expect(await schedule.runOnce()).toMatchObject({ seen: 2, taken: 2 });
+    expect(await schedule.runOnce()).toMatchObject({ seen: 1, taken: 1 }); // the third of the second
+    expect(await schedule.runOnce()).toMatchObject({ seen: 0 });
+    for (const c of calls) expect(await state.call(c.crtObjectId)).toMatchObject({ status: 'imported' });
+  });
+});
+
+describe('the schedule’s cursor', () => {
+  it('reads a cursor of an earlier version (a bare call_time) as one with no call id', () => {
+    expect(parseCursor('2026-10-04 09:03:00')).toEqual({ time: '2026-10-04 09:03:00', id: '' });
+    expect(parseCursor('')).toEqual({ time: '', id: '' });
+  });
+  it('stores the call id beside the time, and a bare time when there is none', () => {
+    const c = { time: '2026-10-04 09:03:00.123456', id: 'leg-7' };
+    expect(parseCursor(formatCursor(c))).toEqual(c);
+    expect(formatCursor({ time: '2026-10-04 09:03:00', id: '' })).toBe('2026-10-04 09:03:00');
+  });
+});
+
+describe('a new schedule and the pass of the one it replaces', () => {
+  it('starts its first pass only after the old pass has ended', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const order: string[] = [];
+    const fakeState = {
+      cursor: async () => null,
+      importedToday: async () => 0,
+      setCursor: async () => {},
+    } as unknown as State;
+    const dialerFor = (name: string, wait?: Promise<void>): DialerDb => ({
+      async callsSince() {
+        order.push(`${name} starts`);
+        if (wait) await wait;
+        order.push(`${name} ends`);
+        return [];
+      },
+      call: async () => null,
+      crtOfCall: async () => null,
+      close: async () => {},
+    });
+    const options = {
+      workspaceId: WORKSPACE,
+      batchLimit: 1,
+      dailyLimit: 1,
+      start: '',
+      policy: { campaigns: [], minTalkSeconds: 0 },
+    };
+    const noImporter = {} as Importer;
+    const old = new Schedule(dialerFor('old', gate), noImporter, fakeState, options, silent);
+    const stopOld = old.start(60_000);
+    await new Promise((r) => setTimeout(r, 10));
+    stopOld();
+    const next = new Schedule(dialerFor('new'), noImporter, fakeState, options, silent);
+    const stopNext = next.start(60_000, old.idle());
+    await new Promise((r) => setTimeout(r, 10));
+    expect(order).toEqual(['old starts']);
+    release();
+    await old.idle();
+    await new Promise((r) => setTimeout(r, 10));
+    stopNext();
+    await next.idle();
+    expect(order).toEqual(['old starts', 'old ends', 'new starts', 'new ends']);
   });
 });
